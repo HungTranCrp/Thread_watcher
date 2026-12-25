@@ -2,7 +2,9 @@ import crypto from 'node:crypto';
 
 export const config = { path: '/*' };
 
-const { APP_ID, APP_SECRET, BASE_URL, CONTACT_EMAIL } = process.env;
+const { APP_ID, APP_SECRET, BASE_URL, CONTACT_EMAIL, THREADS_TOKEN, TEST_PASSWORD } = process.env;
+const testMode = Boolean(THREADS_TOKEN && TEST_PASSWORD?.length >= 12);
+const hash = v => crypto.createHash('sha256').update(v).digest();
 const REDIRECT = `${BASE_URL}/callback`;
 
 // The access token is kept only in an AES-256-GCM encrypted cookie
@@ -51,7 +53,13 @@ export default async function handler(req) {
   try {
     switch (url.pathname) {
       case '/':
-        return send(token ? searchForm('') : `<p>Find public Threads posts from people asking for leather repair help.</p><a class="btn" href="/login">Log in with Threads</a>`);
+        return send(token ? searchForm('') : `<p>Find public Threads posts from people asking for leather repair help.</p><a class="btn" href="/login">Log in with Threads</a>${testMode ? '<form method="post" action="/test"><p><input type="password" name="p" required aria-label="Test password" placeholder="Test password"> <button>Test</button></p></form>' : ''}`);
+      case '/test': {
+        if (!testMode || req.method !== 'POST') return redirect('/');
+        const given = new URLSearchParams(await req.text()).get('p') || '';
+        if (!crypto.timingSafeEqual(hash(given), hash(TEST_PASSWORD))) return send('<p>Wrong password. <a href="/">Try again</a></p>', 401);
+        return redirect('/', [setCookie('sid', seal(THREADS_TOKEN))]);
+      }
       case '/login': {
         const state = crypto.randomBytes(16).toString('hex');
         const p = new URLSearchParams({ client_id: APP_ID, redirect_uri: REDIRECT, scope: 'threads_basic,threads_keyword_search', response_type: 'code', state });
